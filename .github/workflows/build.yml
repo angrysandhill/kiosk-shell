@@ -6,7 +6,8 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Intel macOS: the Apple-silicon pool (macos-15) was out of capacity on 2026-12-02.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       KIOSK_URL: ${{ secrets.KIOSK_URL }}
