@@ -24,7 +24,9 @@ jobs:
 
       - name: Pick Xcode (oldest 16.x first; newer versions may not target iOS 12)
         run: |
-          for x in /Applications/Xcode_16.2.app /Applications/Xcode_16.3.app /Applications/Xcode_16.4.app /Applications/Xcode_16.1.app /Applications/Xcode_16.0.app; do
+          # 16.4 first: the asset compiler needs a simulator runtime matching the SDK, and the
+          # runners carry 18.5 (Xcode 16.4) but not 18.2 (Xcode 16.2).
+          for x in /Applications/Xcode_16.4.app /Applications/Xcode_16.3.app /Applications/Xcode_16.2.app; do
             if [ -d "$x" ]; then sudo xcode-select -s "$x"; break; fi
           done
           xcodebuild -version
