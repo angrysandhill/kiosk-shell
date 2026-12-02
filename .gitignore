@@ -1,0 +1,8 @@
+*.xcodeproj/
+build/
+Payload/
+*.ipa
+*.cms
+App/fallback.html
+App/Assets.xcassets/AppIcon.appiconset/*.png
+.DS_Store

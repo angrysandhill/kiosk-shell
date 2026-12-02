@@ -1,0 +1,71 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      KIOSK_URL: ${{ secrets.KIOSK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the page address secret is set, and hide every form of it in logs
+        run: |
+          test -n "$KIOSK_URL" || { echo "Repository secret KIOSK_URL is missing"; exit 1; }
+          base="${KIOSK_URL%/}"; host="${base#*://}"; host="${host%%/*}"
+          echo "::add-mask::$base"
+          echo "::add-mask::$host"
+          echo "::add-mask::${host%.*}"
+
+      - name: Pick Xcode (oldest 16.x first; newer versions may not target iOS 12)
+        run: |
+          for x in /Applications/Xcode_16.2.app /Applications/Xcode_16.3.app /Applications/Xcode_16.4.app /Applications/Xcode_16.1.app /Applications/Xcode_16.0.app; do
+            if [ -d "$x" ]; then sudo xcode-select -s "$x"; break; fi
+          done
+          xcodebuild -version
+
+      - name: Fetch the page copy and icon (contents are not printed)
+        run: |
+          base="${KIOSK_URL%/}"
+          curl -fsS --retry 3 -A "kiosk-build" "$base/" -o App/fallback.html
+          grep -q "catalogShown" App/fallback.html || { echo "Fetched page is not the expected kiosk page"; exit 1; }
+          curl -fsS --retry 3 -A "kiosk-build" "$base/app-icon.png" -o /tmp/icon.png
+          set=App/Assets.xcassets/AppIcon.appiconset
+          for s in 20 29 40 58 76 80 152 167 1024; do
+            sips -s format png -z $s $s /tmp/icon.png --out "$set/icon-$s.png" >/dev/null
+          done
+          echo "page $(wc -c < App/fallback.html) bytes, icon sizes made"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen generate --quiet
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -project Kiosk.xcodeproj -target Kiosk -configuration Release \
+            -sdk iphoneos ARCHS=arm64 SYMROOT="$PWD/build" KIOSK_URL="$KIOSK_URL" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -quiet build
+
+      - name: Package, check iOS 12 target, and encrypt for the owner's computer only
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/Kiosk.app Payload/
+          zip -qry Kiosk-unsigned.ipa Payload
+          otool -l Payload/Kiosk.app/Kiosk | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_IPHONEOS" | grep -E "minos|version" | head -2
+          OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+          "$OPENSSL" cms -encrypt -binary -aes256 -in Kiosk-unsigned.ipa -outform DER -out kiosk.ipa.cms cert/recipient.pem
+          rm -rf Payload Kiosk-unsigned.ipa App/fallback.html
+          ls -l kiosk.ipa.cms
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiosk-encrypted
+          path: kiosk.ipa.cms
+          retention-days: 3
